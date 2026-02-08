@@ -1,0 +1,187 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    //  Helper Functions (وظائف المساعدة)
+    // =========================================================================
+
+    // التحقق من أن المستخدم مسجل دخول
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // جلب بيانات المستخدم الحالية
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // التحقق من الصلاحيات (Role)
+    function hasRole(role) {
+      return isAuthenticated() && getUserData().role == role;
+    }
+
+    // التحقق من ملكية البيانات (Owner)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // تعريف الأدوار (Roles Definitions)
+    function isAdmin() { return hasRole('admin'); }
+    function isDataManagement() { return hasRole('dataManagement'); }
+    function isPreparation() { return hasRole('preparation'); }
+    function isCommunication() { return hasRole('communication'); }
+    function isHomework() { return hasRole('homework'); }
+    function isExam() { return hasRole('exam'); }
+    function isAccountant() { return hasRole('accountant'); }
+    
+    // موظف عام (أي شخص ليس طالباً)
+    function isStaff() {
+      return isAuthenticated() && getUserData().role != 'student';
+    }
+
+    // =========================================================================
+    //  Collection Rules (قواعد المجموعات)
+    // =========================================================================
+
+    // -------------------------------------------------------------------------
+    //  1. Users (المستخدمين)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId); // عند التسجيل
+      
+      // السماح للمستخدم بتحديث بياناته ما عدا الصلاحيات (Role)
+      allow update: if isAdmin() || (isOwner(userId) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])));
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  2. Students (الطلاب)
+    // -------------------------------------------------------------------------
+    match /students/{studentId} {
+      allow read: if isAuthenticated(); // الجميع يحتاج قراءة بيانات الطلاب
+      allow create: if isAdmin() || isDataManagement();
+      allow update: if isAdmin() || isDataManagement() || isCommunication() || isAccountant();
+      allow delete: if isAdmin() || isDataManagement();
+    }
+
+    // -------------------------------------------------------------------------
+    //  3. Student Attendance (حضور الطلاب اليومي)
+    // -------------------------------------------------------------------------
+    // يستخدم "attendance" كمجموعة لحضور الطلاب
+    match /attendance/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() || isPreparation();
+      allow update: if isAdmin() || isPreparation() || isCommunication();
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  4. Staff Attendance (حضور الموظفين - بصمة الدوام)
+    // -------------------------------------------------------------------------
+    match /staff_attendance/{docId} {
+      allow read: if isAuthenticated();
+      // السماح للموظف بإنشاء تسجيل دخول لنفسه
+      allow create: if isAuthenticated() && request.resource.data.staffId == request.auth.uid;
+      // السماح للموظف بتسجيل الخروج (تحديث المستند الخاص به) أو المشرف
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.staffId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  5. Staff Requests (طلبات الموظفين: إجازات، سلف...)
+    // -------------------------------------------------------------------------
+    match /staff_requests/{requestId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.requesterId == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.requesterId == request.auth.uid;
+      // التحديث: الأدمن (للموافقة/الرفض) أو صاحب الطلب (للتعديل قبل الموافقة)
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.requesterId == request.auth.uid);
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.requesterId == request.auth.uid && resource.data.status == 'pending');
+    }
+
+    // -------------------------------------------------------------------------
+    //  6. Problems (البلاغات والمشاكل)
+    // -------------------------------------------------------------------------
+    match /problems/{problemId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      // السماح بالتحديث للموظفين (لحل المشكلة) أو صاحب البلاغ
+      allow update: if isAdmin() || isStaff() || (isAuthenticated() && resource.data.reportedBy == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  7. Tasks (الواجبات والاختبارات)
+    // -------------------------------------------------------------------------
+    match /tasks/{taskId} {
+      allow read: if isAuthenticated();
+      // إنشاء وتحديث المهام متاح للأقسام الأكاديمية
+      allow write: if isAdmin() || isHomework() || isExam() || isPreparation();
+    }
+
+    // -------------------------------------------------------------------------
+    //  8. Lecture Links (روابط المحاضرات)
+    // -------------------------------------------------------------------------
+    match /lecture_links/{linkId} {
+      allow read: if isAuthenticated();
+      // قسم الواجبات والاختبارات يرفع الروابط
+      allow create: if isAdmin() || isHomework() || isExam() || isPreparation();
+      // قسم التحضير يوافق عليها
+      allow update: if isAdmin() || isPreparation() || isHomework() || isExam();
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  9. Payments (المدفوعات)
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || isAccountant();
+      allow write: if isAdmin() || isAccountant();
+    }
+
+    // -------------------------------------------------------------------------
+    //  10. System Logs (سجلات النظام)
+    // -------------------------------------------------------------------------
+    match /logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAuthenticated(); // أي عملية يمكن أن تنشئ سجلاً
+      allow update, delete: if false; // السجلات لا تُمسح ولا تُعدل
+    }
+
+    // -------------------------------------------------------------------------
+    //  11. Settings & Constants (الإعدادات والثوابت)
+    // -------------------------------------------------------------------------
+    match /settings/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+    match /universities/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() || isDataManagement();
+    }
+    match /specializations/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() || isDataManagement();
+    }
+
+    // -------------------------------------------------------------------------
+    //  12. Notifications (الإشعارات - المستوى العام)
+    // -------------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    //  13. Staff Chat (المحادثات الجماعية والخاصة)
+    // -------------------------------------------------------------------------
+    match /staff_chat/{msgId} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+  }
+}

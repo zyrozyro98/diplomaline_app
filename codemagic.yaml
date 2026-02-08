@@ -1,0 +1,47 @@
+workflows:
+  ios-release:
+    name: iOS Release Build
+    instance_type: mac_mini_m1
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      groups:
+        - app_store_credentials # Define these in Codemagic UI if needed for signing
+      vars:
+        XCODE_WORKSPACE: "Runner.xcworkspace"
+        XCODE_SCHEME: "Runner"
+    scripts:
+      - name: Set up code signing
+        script: |
+          # This script handles code signing if certificates are provided
+          # keychain initialize
+          # app-store-connect fetch-signing-files "com.example.diplomaline" --project-root=$(pwd)/ios
+          # keychain add-certificates
+          # xcode-project use-profiles
+          echo "Skipping automatic signing for now. Configure in Codemagic UI for App Store builds."
+
+      - name: Get Flutter dependencies
+        script: |
+          flutter pub get
+
+      - name: Run Build Runner
+        script: |
+          flutter pub run build_runner build --delete-conflicting-outputs
+
+      - name: Build iOS
+        script: |
+          # Build without signing for testing, or set up code signing above
+          flutter build ios --release --no-codesign
+
+    artifacts:
+      - build/ios/iphoneos/*.app
+      - /tmp/xcodebuild_logs/*.log
+      - flutter_drive.log
+
+    publishing:
+      email:
+        recipients:
+          - your-email@example.com # Update this
+        notify:
+          success: true
+          failure: true

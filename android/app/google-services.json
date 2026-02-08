@@ -1,0 +1,30 @@
+{
+    "project_info": {
+        "project_number": "952783722824",
+    "firebase_url": "https://diplomaline1-default-rtdb.europe-west1.firebasedatabase.app",
+        "project_id": "diplomaline1",
+    "storage_bucket": "diplomaline1.firebasestorage.app"
+    },
+    "client": [
+        {
+            "client_info": {
+                "mobilesdk_app_id": "1:952783722824:android:2ed0b83aa0c135f64f3b7d",
+                "android_client_info": {
+                    "package_name": "com.diplomaline"
+                }
+            },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCaKDc6mjXaIZCsDIpYAG6pRlBX9r02hME"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
